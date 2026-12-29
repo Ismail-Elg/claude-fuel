@@ -3,26 +3,20 @@ import Observation
 
 private let minute: TimeInterval = 60
 
-/// Where Claude Code keeps its session logs.
-let projectsFolder = URL(
-    filePath: ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude"
-).appending(path: "projects")
-
 /// Decides when to check, and keeps the last result on disk.
 @MainActor
 @Observable
 final class UsageMonitor {
     private(set) var usage: Usage?
-    /// False for numbers from an earlier launch, before a sleep, or when the last check failed.
+    /// False for numbers from an earlier launch, before a sleep, or when there's a problem.
     private(set) var isCurrent = false
-    /// Why the last check failed.
+    /// Why there are no numbers, or only old ones.
     private(set) var problem: UsageError?
     private(set) var isChecking = false
     var onChange = {}
 
     private let source = UsageSource()
     private let file = URL.applicationSupportDirectory.appending(path: "Fuel/usage.json")
-    private var hasActivity = false
     private var failures = 0
     private var lastCheck = Date.distantPast
     private var timer: Timer?
@@ -30,7 +24,6 @@ final class UsageMonitor {
     func start() {
         usage = try? JSONDecoder().decode(Usage.self, from: Data(contentsOf: file))
         onChange()
-        watchProjects()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [unowned self] _ in
@@ -41,23 +34,25 @@ final class UsageMonitor {
 
     /// For when the popover opens.
     func refreshIfOld() {
-        if (usage?.date ?? .distantPast).timeIntervalSinceNow < -minute { check() }
+        if lastCheck.timeIntervalSinceNow < -5 * minute { check() }
     }
 
     private func check() {
         guard !isChecking else { return }
         isChecking = true
-        hasActivity = false
         lastCheck = .now
         Task {
             do {
                 let latest = try await source.fetch()
                 usage = latest
                 try? JSONEncoder().encode(latest).write(to: file, options: .atomic)
-                // Claude Code reuses an answer for a minute. Anything older means it couldn't refresh.
-                problem = latest.date.timeIntervalSinceNow > -2 * minute ? nil : .noAnswer
+                problem = nil
             } catch {
                 problem = error as? UsageError ?? .noAnswer
+            }
+            // Claude Code repeats its last answer when it can't get a new one, for example when it asked too often.
+            if problem == nil || problem == .noAnswer {
+                problem = (usage?.date ?? .distantPast).timeIntervalSinceNow < -10 * minute ? .noAnswer : nil
             }
             isCurrent = problem == nil
             failures = isCurrent ? 0 : failures + 1
@@ -72,11 +67,11 @@ final class UsageMonitor {
         if failures > 0 {
             next = lastCheck + min(pow(2, Double(failures - 1)), 60) * minute
         } else {
-            // Claude Code repeats its answer for a minute, so checking sooner has no use.
-            let soonest = lastCheck + 65
-            next = hasActivity ? soonest : lastCheck + 5 * minute
+            // Checking more often makes Claude's server refuse with "too many requests".
+            next = lastCheck + 5 * minute
             if let reset = (usage?.limits ?? []).compactMap(\.resetsAt).filter({ $0 > lastCheck }).min() {
-                next = min(next, max(reset + 5, soonest))
+                // Claude Code repeats its answer for a minute, so checking sooner has no use.
+                next = min(next, max(reset + 5, lastCheck + 65))
             }
         }
         timer?.invalidate()
@@ -95,26 +90,5 @@ final class UsageMonitor {
             try? await Task.sleep(for: .seconds(10))
             check()
         }
-    }
-
-    private func projectsChanged() {
-        hasActivity = true
-        if !isChecking { schedule() }
-    }
-
-    private func watchProjects() {
-        var context = FSEventStreamContext()
-        context.info = Unmanaged.passUnretained(self).toOpaque()
-        let stream = FSEventStreamCreate(
-            nil,
-            { _, info, _, _, _, _ in
-                let monitor = Unmanaged<UsageMonitor>.fromOpaque(info!).takeUnretainedValue()
-                MainActor.assumeIsolated { monitor.projectsChanged() }
-            },
-            &context, [projectsFolder.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-            10, FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone)
-        )!
-        FSEventStreamSetDispatchQueue(stream, .main)
-        FSEventStreamStart(stream)
     }
 }

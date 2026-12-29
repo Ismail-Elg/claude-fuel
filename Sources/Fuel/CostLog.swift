@@ -16,6 +16,11 @@ struct Costs {
     var last30Days = Amount()
 }
 
+/// Where Claude Code keeps its session logs.
+private let projectsFolder = URL(
+    filePath: ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude"
+).appending(path: "projects")
+
 /// Adds up the tokens and estimates their cost from the counts in Claude Code's session logs.
 actor CostLog {
     private var readUpTo: [String: Int] = [:]
