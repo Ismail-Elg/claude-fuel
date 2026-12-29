@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Fuel now checks your usage every 5 minutes, since Claude's server turned it away when it checked more often
+- You only see the warning once your numbers are more than 10 minutes old
+
 ## 1.0.0
 
 The first release.
