@@ -29,8 +29,13 @@ struct PopoverView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let usage = monitor.usage {
-                    ForEach(usage.limits, id: \.name, content: row)
-                        .opacity(monitor.isCurrent ? 1 : 0.5)
+                    Group {
+                        ForEach(usage.limits, id: \.name, content: row)
+                        if let extra = usage.extraUsage, extra.isEnabled || extra.spendLimitReached == true {
+                            extraUsageRow(extra)
+                        }
+                    }
+                    .opacity(monitor.isCurrent ? 1 : 0.5)
                     Divider()
                     VStack(alignment: .leading, spacing: 4) {
                         costRow("Today", costs?.today)
@@ -96,6 +101,25 @@ struct PopoverView: View {
                 ? amount?.tokens.formatted(.number.notation(.compactName))
                 : amount?.dollars.formatted(.currency(code: "USD").presentation(.narrow))) ?? "…")
                 .monospacedDigit()
+        }
+    }
+
+    private func extraUsageRow(_ extra: Usage.ExtraUsage) -> some View {
+        let unit = pow(10, Double(extra.decimalPlaces ?? 2))
+        let style = FloatingPointFormatStyle<Double>.Currency(code: extra.currency ?? "USD").presentation(.narrow)
+        let used = extra.usedCredits ?? 0
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Extra usage")
+                Spacer()
+                Text((used / unit).formatted(style)
+                    + (extra.monthlyLimit.map { " of \(($0 / unit).formatted(style))" } ?? ""))
+                    .monospacedDigit()
+            }
+            // Without a monthly limit there's nothing to measure against.
+            if let limit = extra.monthlyLimit, limit > 0 {
+                ProgressView(value: min(used, limit), total: limit)
+            }
         }
     }
 
