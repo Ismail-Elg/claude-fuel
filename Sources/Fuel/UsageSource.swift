@@ -7,9 +7,21 @@ struct Usage: Codable {
         let resetsAt: Date?
     }
 
+    /// Paid usage on top of the plan. The amounts are in the currency's smallest unit, like cents.
+    struct ExtraUsage: Codable {
+        let isEnabled: Bool
+        // Claude also turns it off once the monthly limit is reached.
+        let spendLimitReached: Bool?
+        let usedCredits: Double?
+        let monthlyLimit: Double?
+        let currency: String?
+        let decimalPlaces: Int?
+    }
+
     let session: Limit?
     let weekly: Limit?
     let models: [Limit]
+    let extraUsage: ExtraUsage?
     let date: Date
 
     var limits: [Limit] { [session, weekly].compactMap { $0 } + models }
@@ -38,6 +50,7 @@ struct UsageSource {
                 session: limit("Session", limits.fiveHour),
                 weekly: limit("Weekly", limits.sevenDay),
                 models: (limits.modelScoped ?? []).compactMap { limit("Weekly · \($0.displayName ?? "model")", $0) },
+                extraUsage: limits.extraUsage?.value,
                 // When offline, Claude Code repeats its last answer. This is when that answer was true.
                 date: date(limits.sevenDayBreakdown?.asOf) ?? .now
             )
@@ -165,10 +178,20 @@ private struct Reply: Decodable {
         let asOf: String?
     }
 
+    /// Without a value when the data looks different than expected, so it can't hide the limits too.
+    struct ExtraUsage: Decodable {
+        let value: Usage.ExtraUsage?
+
+        init(from decoder: any Decoder) {
+            value = try? Usage.ExtraUsage(from: decoder)
+        }
+    }
+
     struct Limits: Decodable {
         let fiveHour: Window?
         let sevenDay: Window?
         let modelScoped: [Window]?
+        let extraUsage: ExtraUsage?
         let sevenDayBreakdown: Breakdown?
     }
 
