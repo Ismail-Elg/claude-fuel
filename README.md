@@ -6,7 +6,7 @@ A macOS menu bar app for tracking your Claude Code usage limits. It uses no toke
 
 Unofficial, not affiliated with Anthropic.
 
-<img src="Assets/screenshot.png" width="600" alt="Fuel in the menu bar with its popover open, showing the limits, when they reset and the estimated cost">
+<img src="Assets/screenshot.png" width="600" alt="Fuel in the menu bar with its popover open, showing the limits, when they reset, the extra usage and the estimated cost">
 
 The menu bar shows how much of your 5-hour and weekly limits you've used. Click it for per-model limits, reset times and what your usage would cost at API prices.
 
