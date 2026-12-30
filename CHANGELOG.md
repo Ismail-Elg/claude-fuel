@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Extra usage now shows under your limits, if you have it turned on
+
 ## 1.0.1
 
 - Fuel now checks your usage every 5 minutes, since Claude's server turned it away when it checked more often
